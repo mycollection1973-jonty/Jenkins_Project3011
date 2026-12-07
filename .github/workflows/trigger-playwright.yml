@@ -1,0 +1,49 @@
+name: Trigger Playwright in Github_Action_2
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  actions: read
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for this commit's Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 60); do
+            state=$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment")][0] | if . == null then "waiting" else "\(.status):\(.conclusion // "")" end')
+
+            echo "Pages deployment: $state"
+
+            if [ "$state" = "completed:success" ]; then
+              exit 0
+            fi
+
+            if [[ "$state" == completed:* ]]; then
+              echo "Pages deployment did not succeed"
+              exit 1
+            fi
+
+            sleep 10
+          done
+
+          echo "Timed out waiting for Pages deployment"
+          exit 1
+
+      - name: Trigger automation repository
+        env:
+          TARGET_REPO_TOKEN: ${{ secrets.ACTION2_DISPATCH_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $TARGET_REPO_TOKEN" \
+            https://api.github.com/repos/dipakpardeshi7/Github_Action_2/dispatches \
+            --data '{"event_type":"site_code_pushed"}'
